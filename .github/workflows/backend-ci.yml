@@ -33,4 +33,4 @@ jobs:
       - name: Validate SQLAlchemy contract metadata
         env:
           DATABASE_URL: postgresql+psycopg://ci:ci@127.0.0.1:5432/gmvpn_admin
-        run: pytest -q
+        run: python -m pytest -q
