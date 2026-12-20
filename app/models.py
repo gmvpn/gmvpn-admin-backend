@@ -5,7 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
-    Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text,
+    BigInteger, Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text,
     UniqueConstraint, Uuid, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -202,7 +202,7 @@ class ProbeBatchHistory(Base):
     failed_count: Mapped[int | None] = mapped_column(Integer)
     skipped_count: Mapped[int | None] = mapped_column(Integer)
     average_speed_kbps: Mapped[Decimal | None] = mapped_column(Numeric(16, 3))
-    total_bytes_read: Mapped[int | None] = mapped_column(Numeric(20, 0))
+    total_bytes_read: Mapped[int | None] = mapped_column(BigInteger)
     error_count: Mapped[int | None] = mapped_column(Integer)
 
 
@@ -273,7 +273,7 @@ class DailyUsageMetric(Base):
     __tablename__ = "daily_usage_metrics"
     __table_args__ = (UniqueConstraint("metric_date", "metric_key", "dimensions_hash", name="uq_daily_usage_metric_dimension"),)
     id: Mapped[uuid.UUID] = uuid_pk()
-    metric_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    metric_date: Mapped[datetime] = mapped_column(Date, nullable=False)
     metric_key: Mapped[str] = mapped_column(String(140), nullable=False)
     metric_value: Mapped[Decimal | None] = mapped_column(Numeric(24, 6))
     dimensions_hash: Mapped[str] = mapped_column(String(128), nullable=False, default="{}")
