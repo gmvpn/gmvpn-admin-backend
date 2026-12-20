@@ -107,7 +107,7 @@ List endpoints accept bounded `limit` and `offset` parameters. The maximum page 
 
 Metric responses carry `value`, `unit`, `status`, `updated_at`, and `source`. A missing value is `null`, never a synthetic zero. Empty/not-yet-connected collectors report `not_implemented` or `requires_source_change`; release and commit collectors are explicitly marked `not_implemented` until their adapters are built. Source health is computed from the most recent persisted timestamp and its configured freshness window; it is not a live connectivity probe.
 
-The dashboard is a read model over records already present in the Admin database. It does not itself call GitHub, the operational Backend, Subscription, GoatVPN, or Probe. Collector integration and metric processing remain separate steps.
+The dashboard is a read model over records already present in the Admin database. It does not itself call GitHub, the operational Backend, Subscription, GoatVPN, or Probe. The GitHub collector populates repository/workflow history plus latest release and commit metadata; the read-only releases and commits endpoints expose those stored records. Other source integrations remain separate steps.
 
 
 ## Read-only source collectors
@@ -144,7 +144,7 @@ The collector CLI accepts only the fixed collector names `github`,
 `subscription`, `backend`, and `all`. Repository allow-lists and the
 Subscription URL are deployment configuration, never request parameters.
 The Subscription URL is restricted to HTTPS on `raw.githubusercontent.com`.
-Collector exceptions and persisted error messages are sanitized; response
+Each collector uses a PostgreSQL transaction-scoped advisory lock to prevent overlapping runs. Collector exceptions and persisted error messages are sanitized; response
 bodies, credentials and raw configuration lines are not logged.
 
 No automatic schedule is enabled yet. Configure a trusted scheduler only after
