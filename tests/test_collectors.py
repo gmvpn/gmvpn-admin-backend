@@ -11,7 +11,7 @@ from app.models import CollectorRun, GithubMetric, WorkflowRunHistory
 
 
 def test_subscription_parser_hashes_without_returning_raw_content():
-    body = b"vless://secret-one\\nvless://secret-one\\nss://secret-two\\n# comment\\n"
+    body = b"vless://secret-one\nvless://secret-one\nss://secret-two\n# comment\n"
     total, protocols, digest = _subscription_counts(body)
 
     assert total == 2
