@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models import AdminSession, AdminUser, LoginAttempt
+from app.models import AdminSession, AdminUser, AuditLog, LoginAttempt
 from app.security import (
     create_access_token,
     get_current_admin,
@@ -83,6 +83,8 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     key_hash = _login_key_hash(peer, payload.username)
     attempts = _record_login_attempt(db, key_hash)
     if attempts > settings.login_rate_limit_attempts:
+        db.add(AuditLog(actor_type="anonymous", actor_id=payload.username.strip()[:160], action="auth.login", outcome="rate_limited", details_json={"peer_hash": key_hash}))
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many login attempts; try again later",
@@ -92,10 +94,14 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     admin = db.scalar(select(AdminUser).where(AdminUser.username == payload.username.strip()))
     if admin is None:
         verify_unknown_user_password(payload.password)
-    elif not admin.is_active or not verify_password(admin.password_hash, payload.password):
-        admin = None
+        valid_login = False
+    else:
+        password_valid = verify_password(admin.password_hash, payload.password)
+        valid_login = admin.is_active and password_valid
 
-    if admin is None:
+    if not valid_login or admin is None:
+        db.add(AuditLog(actor_type="anonymous", actor_id=payload.username.strip()[:160], action="auth.login", outcome="failure", details_json={"peer_hash": key_hash}))
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password",
@@ -113,6 +119,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     )
     admin.last_login_at = now
     db.add(session)
+    db.add(AuditLog(actor_type="admin", actor_id=str(admin.id), action="auth.login", outcome="success", details_json={"session_id": str(session.id)}))
     db.commit()
     return _token_response(admin, session.id, refresh_token)
 
@@ -156,6 +163,7 @@ def logout(
     session = db.get(AdminSession, session_id)
     if session is not None and session.revoked_at is None:
         session.revoked_at = datetime.now(timezone.utc)
+        db.add(AuditLog(actor_type="admin", actor_id=str(admin.id), action="auth.logout", outcome="success", details_json={"session_id": str(session.id)}))
         db.commit()
     return None
 
