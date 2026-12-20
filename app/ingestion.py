@@ -54,6 +54,23 @@ class IngestBatch(BaseModel):
     events: list[dict[str, Any]] = Field(min_length=1, max_length=100)
 
 
+def _contains_sensitive_content(value: Any) -> bool:
+    forbidden_keys = {
+        "password", "passwd", "token", "secret", "authorization", "private_key",
+        "config_url", "config_link", "raw_config", "connection_uri",
+    }
+    config_schemes = ("vless://", "vmess://", "ss://", "trojan://", "hysteria2://")
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if str(key).casefold() in forbidden_keys or _contains_sensitive_content(child):
+                return True
+    elif isinstance(value, list):
+        return any(_contains_sensitive_content(item) for item in value)
+    elif isinstance(value, str):
+        return value.strip().lower().startswith(config_schemes)
+    return False
+
+
 def get_device_credential(
     credentials: HTTPAuthorizationCredentials | None = Depends(credential_scheme),
     db: Session = Depends(get_db),
@@ -92,6 +109,8 @@ def ingest_events(
     credential: ApiCredential = Depends(get_device_credential),
     db: Session = Depends(get_db),
 ) -> dict:
+    if len(batch.events) > settings.max_ingest_batch_size:
+        raise HTTPException(status_code=413, detail="Batch exceeds configured event limit")
     if batch.source != credential.source:
         raise HTTPException(status_code=403, detail="Credential is not authorized for this source")
 
@@ -102,6 +121,8 @@ def ingest_events(
             event = EventEnvelope.model_validate(raw_event)
             if event.source != batch.source:
                 raise ValueError("event source does not match batch source")
+            if _contains_sensitive_content(event.payload) or _contains_sensitive_content(event.metadata):
+                raise ValueError("event contains prohibited sensitive content")
             if event.source_instance_id != credential.source_instance_id:
                 raise ValueError("event instance does not match credential")
             event_size = len(json.dumps(event.model_dump(mode="json"), separators=(",", ":")).encode("utf-8"))
