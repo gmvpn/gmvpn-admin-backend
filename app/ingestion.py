@@ -55,19 +55,19 @@ class IngestBatch(BaseModel):
 
 
 def _contains_sensitive_content(value: Any) -> bool:
-    forbidden_keys = {
+    forbidden_fragments = (
         "password", "passwd", "token", "secret", "authorization", "private_key",
         "config_url", "config_link", "raw_config", "connection_uri",
-    }
-    config_schemes = ("vless://", "vmess://", "ss://", "trojan://", "hysteria2://")
+    )
     if isinstance(value, dict):
         for key, child in value.items():
-            if str(key).casefold() in forbidden_keys or _contains_sensitive_content(child):
+            normalized_key = str(key).casefold().replace("-", "_")
+            if any(fragment in normalized_key for fragment in forbidden_fragments) or _contains_sensitive_content(child):
                 return True
     elif isinstance(value, list):
         return any(_contains_sensitive_content(item) for item in value)
     elif isinstance(value, str):
-        return value.strip().lower().startswith(config_schemes)
+        return re.search(r"(?:vless|vmess|ss|trojan|hysteria2)://", value, re.IGNORECASE) is not None
     return False
 
 
