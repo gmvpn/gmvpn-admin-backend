@@ -1,0 +1,1317 @@
+GMVPN Admin — Data Contract & Integration Specification
+
+نسخه: 1.0
+تاریخ: 20 دسامبر 2026
+وضعیت: پیش‌نویس فنی مبنای توسعه
+نوع سیستم: Android Admin App + Admin Backend + Independent Database
+حالت اولیه: Read-only
+مدت نگهداری تاریخچه: 90 روز
+تعداد مدیران: یک مدیر
+
+1. اهداف و اصول معماری
+
+GMVPN Admin سامانه مرکزی نظارت بر تمام پروژه‌های GMVPN است.
+
+پروژه‌های تحت نظارت:
+
+GoatVPN Android
+
+Probe Android
+
+GMVPN Backend
+
+GMVPN Backend Runner
+
+GMVPN Subscription
+
+GMVPN Telegram Scraper
+
+GMVPN Engine
+
+GitHub repositories and workflows
+
+1.1 اصول اصلی
+
+دیتابیس Admin کاملاً مستقل از دیتابیس Backend فعلی است.
+
+اپ Admin مستقیماً به GitHub، SQLite Backend یا دیتابیس محلی اپ‌ها متصل نمی‌شود.
+
+تمام ارتباطات اپلیکیشن Admin از طریق Admin API انجام می‌شود.
+
+منابع داده از طریق Adapterهای مستقل به Admin Backend متصل می‌شوند.
+
+داده خام از داده‌های محاسبه‌شده جدا نگهداری می‌شود.
+
+هر داده باید منبع، زمان وقوع، زمان دریافت و وضعیت اعتبار داشته باشد.
+
+دریافت مجدد یک رویداد نباید باعث ثبت تکراری آن شود.
+
+عدم وجود داده نباید با مقدار صفر اشتباه گرفته شود.
+
+ساختار داده‌ها باید قابل توسعه و نسخه‌بندی باشد.
+
+مرحله اول صرفاً خواندن اطلاعات است؛ عملیات مدیریتی در مرحله بعد اضافه می‌شود.
+
+1.2 معماری
+
+GMVPN ADMIN ANDROID | HTTPS / JSON | GMVPN ADMIN API | AUTH / VALIDATION / INGESTION | +-----------+-----------+ | | DATA PROCESSING METRIC ENGINE | | +-----------+-----------+ | GMVPN ADMIN DATABASE | +-----------------+-----------------+ | | | RAW EVENTS METRICS SNAPSHOTS | | | +-----------------+-----------------+ | DATA COLLECTORS | +----------+---------+---------+----------+ | | | | | GitHub Backend GoatVPN Probe Subscription
+
+2. طبقه‌بندی وضعیت داده‌ها
+
+هر فیلد در سیستم باید یکی از وضعیت‌های زیر را داشته باشد:
+
+وضعیتمفهومavailableهمین حالا از منبع قابل دریافت استderivedاز اطلاعات موجود قابل محاسبه استrequires_source_changeنیازمند تغییر پروژه مبدأ استnot_implementedهنوز منبع یا فرستنده آن ساخته نشدهtemporarily_unavailableمنبع موقتاً در دسترس نیستstaleاطلاعات قدیمی‌تر از حد مجاز استnot_applicableبرای این منبع کاربرد ندارد
+
+هر مقدار باید همراه با وضعیت خودش ارائه شود.
+
+مثلاً:
+
+{ "metric": "active_users_daily", "value": null, "status": "requires_source_change", "unit": "users" }
+
+در این نمونه مقدار صفر نیست؛ هنوز قابلیت اندازه‌گیری پیاده‌سازی نشده است.
+
+3. استاندارد مشترک رویدادها
+
+تمام فرستنده‌ها باید از یک Envelope استاندارد استفاده کنند.
+
+3.1 Event Envelope
+
+{ "event_id": "uuid", "schema_version": 1, "source": "goatvpn", "source_instance_id": "installation-uuid", "event_type": "vpn_connect_success", "occurred_at": "2026-12-20T08:30:00Z", "sent_at": "2026-12-20T08:30:02Z", "sequence_number": 105, "correlation_id": "uuid", "session_id": "uuid", "payload": {}, "metadata": { "app_version": "1.0.0", "platform": "android" } }
+
+الزامات
+
+event_id: یکتا و ثابت در Retry.
+
+source: یکی از منابع مجاز.
+
+source_instance_id: شناسه مستعار و پایدار نصب یا دستگاه.
+
+event_type: نام استاندارد رویداد.
+
+occurred_at: زمان واقعی وقوع رویداد.
+
+sent_at: زمان ارسال.
+
+sequence_number: ترتیب رویدادهای هر فرستنده.
+
+correlation_id: اتصال رویدادهای مرتبط.
+
+session_id: شناسه Session، مستقل از شناسه نصب.
+
+payload: اطلاعات اختصاصی رویداد.
+
+metadata: اطلاعات نسخه و محیط اجرا.
+
+تمام زمان‌ها در API با UTC و قالب ISO-8601 منتقل می‌شوند.
+
+3.2 سیاست Idempotency
+
+کلید یکتایی رویداد:
+
+source + source_instance_id + event_id
+
+اگر یک رویداد چند بار ارسال شود، فقط یک بار در دیتابیس ثبت می‌شود.
+
+3.3 Batch Ingestion
+
+ارسال رویدادها به‌صورت دسته‌ای انجام می‌شود:
+
+POST /api/v1/ingest/events
+
+درخواست:
+
+{ "batch_id": "uuid", "source": "probe", "events": [] }
+
+پاسخ:
+
+{ "batch_id": "uuid", "accepted": 95, "duplicates": 3, "rejected": 2, "errors": [] }
+
+فرستنده فقط رویدادهایی را حذف می‌کند که تأیید دریافت شده‌اند.
+
+4. قرارداد منابع داده
+
+4.1 GitHub
+
+وضعیت: قابل دریافت
+روش: GitHub REST API
+دسترسی: Read-only Fine-grained Token یا GitHub App
+
+مخازن:
+
+gmvpn/goatvpn
+
+gmvpn/gmvpn-backend
+
+gmvpn/gmvpn-backend-runner
+
+gmvpn/gmvpn-subscription
+
+gmvpn/gmvpn-backend-data
+
+gmvpn/gmvpn-telegram-scraper
+
+gmvpn/gmvpn-engine
+
+اطلاعات مخزن
+
+فیلدنوعوضعیتتناوب پیشنهادیrepository_namestringavailable15 دقیقهfull_namestringavailable15 دقیقهdefault_branchstringavailable15 دقیقهvisibilitystringavailable15 دقیقهlast_commit_shastringavailable15 دقیقهlast_commit_atdatetimeavailable15 دقیقهopen_issues_countintegeravailable15 دقیقهopen_pr_countintegeravailable15 دقیقهlatest_releasestringavailable30 دقیقهlatest_release_atdatetimeavailable30 دقیقه
+
+اطلاعات Workflow
+
+فیلدنوعوضعیتworkflow_idstringavailableworkflow_namestringavailablerepositorystringavailablerun_idstringavailablerun_numberintegeravailablestatusstringavailableconclusionstringavailablestarted_atdatetimeavailablecompleted_atdatetimeavailableduration_secondsintegerderivedbranchstringavailablecommit_shastringavailableactorstringavailablefailure_detailstextavailable، در صورت دسترسی
+
+شاخص‌های محاسبه‌شده
+
+تعداد Workflow موفق در 24 ساعت
+
+تعداد Workflow ناموفق در 24 ساعت
+
+درصد موفقیت Workflowها
+
+میانگین زمان اجرا
+
+طولانی‌ترین اجرای Workflow
+
+آخرین اجرای ناموفق هر مخزن
+
+تعداد Commit در 24 ساعت، 7 روز و 30 روز
+
+نکته: دسترسی به مخزن خصوصی Backend Data فقط در حد مجوزهای لازم و بدون نمایش محتوای حساس SQLite خواهد بود.
+
+4.2 GMVPN Backend
+
+وضعیت: داده‌های اصلی در SQLite فعلی موجودند.
+روش اولیه: Collector سمت Backend و استخراج ساختاریافته.
+
+جداول فعلی Backend که منبع داده هستند:
+
+channel_state
+
+raw_configs
+
+config_checks
+
+probe_jobs
+
+probe_results
+
+config_refresh_state
+
+scheduler_state
+
+آمار کلی کانفیگ‌ها
+
+فیلدنوعوضعیتtotal_configsintegeravailableactive_configsintegeravailableinactive_configsintegeravailablevless_countintegeravailableshadowsocks_countintegeravailablehysteria2_countintegeravailableother_protocol_countintegerderivedpublished_configsintegeravailableunpublished_configsintegerderivedconfigs_first_seen_todayintegerderivedconfigs_last_seen_todayintegerderived
+
+وضعیت تست Backend
+
+فیلدنوعوضعیتtotal_checksintegeravailablepassed_checksintegerderivedfailed_checksintegerderivedinconclusive_checksintegerderivedaverage_latency_msdecimalderivedaverage_speed_kbpsdecimalderivedaverage_test_duration_msdecimalderivedlast_test_atdatetimeavailabletest_corestringavailablepass_ratedecimalderivedfailure_ratedecimalderived
+
+آمار صف Probe
+
+فیلدنوعوضعیتpending_jobsintegeravailableclaimed_jobsintegeravailablecompleted_jobsintegeravailablefailed_jobsintegeravailableexpired_jobsintegerderivedoldest_pending_atdatetimederivedoldest_pending_age_secondsintegerderivedaverage_queue_wait_secondsdecimalderivedjobs_created_todayintegerderivedjobs_completed_todayintegerderived
+
+وضعیت Scheduler
+
+فیلدنوعوضعیتrun_statusstringavailablelast_run_started_atdatetimeavailablelast_test_finished_atdatetimeavailablenext_run_atdatetimeavailablelast_run_duration_secondsintegerrequires_source_changelast_run_collector_countsobjectrequires_source_changelast_run_errorsarrayrequires_source_changerun_historyarrayrequires_source_change
+
+تغییر موردنیاز Backend
+
+یک جدول جدید برای تاریخچه اجراها:
+
+admin_backend_runs
+
+فیلدها:
+
+run_id
+
+workflow_run_id
+
+started_at
+
+completed_at
+
+status
+
+configs_discovered
+
+configs_tested
+
+configs_passed
+
+configs_failed
+
+configs_published
+
+probe_jobs_created
+
+probe_jobs_completed
+
+error_count
+
+summary_json
+
+هر اجرای Backend باید یک رکورد مستقل داشته باشد.
+
+تغییر موردنیاز برای صف Probe
+
+جدول پیشنهادی:
+
+admin_probe_queue_snapshots
+
+فیلدها:
+
+snapshot_id
+
+captured_at
+
+pending_count
+
+claimed_count
+
+completed_count
+
+failed_count
+
+oldest_pending_at
+
+oldest_pending_age_seconds
+
+average_wait_seconds
+
+این جدول برای ساخت نمودار رشد و تخلیه صف استفاده می‌شود.
+
+4.3 GMVPN Subscription
+
+وضعیت: قابل دریافت
+منبع: فایل subscription.txt در gh-pages
+
+فیلدها
+
+فیلدنوعوضعیتtotal_publishedintegeravailableunique_configsintegerderivedvless_countintegerderivedshadowsocks_countintegerderivedhysteria2_countintegerderivedother_protocol_countintegerderivedlast_publication_atdatetimeavailablelast_commit_shastringavailablepublication_diff_addedintegerderivedpublication_diff_removedintegerderivedpublication_diff_changedintegerderived
+
+تاریخچه انتشار
+
+هر Snapshot شامل موارد زیر است:
+
+snapshot_id
+
+captured_at
+
+commit_sha
+
+total_configs
+
+protocol_counts
+
+content_hash
+
+محدودیت امنیتی: لینک خام کانفیگ‌ها نباید وارد اپ Admin یا گزارش‌های قابل مشاهده شود. برای مقایسه تغییرات از Hash استفاده می‌شود.
+
+4.4 Probe Android
+
+وضعیت: نتایج تست در سیستم فعلی موجود است؛ Heartbeat و Device Registry نیازمند توسعه‌اند.
+
+اطلاعات دستگاه
+
+فیلدنوعوضعیتprobe_idstringavailableregistered_atdatetimerequires_source_changelast_seen_atdatetimerequires_source_changeapp_versionstringrequires_source_changeandroid_versionstringrequires_source_changedevice_modelstringrequires_source_changemanufacturerstringrequires_source_changenetwork_transportstringavailable در نتایجnetwork_operatorstringavailable در نتایجdevice_statusstringrequires_source_change
+
+اطلاعات تست
+
+فیلدنوعوضعیتjob_idstringavailableconfig_hashstringavailableprobe_idstringavailableoverall_statusstringavailablehealth_statusstringavailablespeed_statusstringavailablespeed_kbpsdecimalavailabledirect_speed_kbpsdecimalavailablettfb_msdecimalavailablequeue_wait_msintegeravailabletest_duration_msintegeravailablefailure_reasonstringavailablesubmitted_atdatetimeavailablereceived_atdatetimeavailablebytes_readintegerrequires_source_change
+
+تغییرات موردنیاز Probe
+
+ثبت دستگاه
+
+POST /api/v1/ingest/probe/register
+
+اطلاعات ثبت:
+
+probe_id
+
+app_version
+
+android_version
+
+device_model
+
+manufacturer
+
+registered_at
+
+Heartbeat
+
+POST /api/v1/ingest/probe/heartbeat
+
+اطلاعات:
+
+probe_id
+
+sent_at
+
+app_version
+
+network_transport
+
+battery_percent (اختیاری)
+
+service_status
+
+تناوب پیشنهادی: هر 5 دقیقه.
+
+Batch lifecycle
+
+رویدادها:
+
+PROBE_BATCH_STARTED
+
+PROBE_BATCH_PROGRESS
+
+PROBE_BATCH_COMPLETED
+
+PROBE_BATCH_FAILED
+
+فیلدها:
+
+batch_id
+
+probe_id
+
+started_at
+
+completed_at
+
+assigned_count
+
+processed_count
+
+passed_count
+
+failed_count
+
+skipped_count
+
+average_speed_kbps
+
+total_bytes_read
+
+error_count
+
+توجه: ثبت Heartbeat نباید جایگزین ارتباط فعلی Probe با صف GitHub Issues شود. Admin باید یک کانال مستقل برای دریافت Telemetry داشته باشد.
+
+4.5 GoatVPN Android
+
+وضعیت: اطلاعات محلی موجود است؛ آمار مرکزی نصب و کاربران نیازمند توسعه است.
+
+اطلاعات نصب و دستگاه
+
+فیلدنوعوضعیتinstallation_idUUIDrequires_source_changefirst_open_atdatetimerequires_source_changelast_seen_atdatetimerequires_source_changeapp_versionstringrequires_source_changeapp_buildintegerrequires_source_changeandroid_versionstringrequires_source_changedevice_modelstringrequires_source_changemanufacturerstringrequires_source_changelocalestringrequires_source_change
+
+installation_id باید تصادفی، مستعار و پایدار باشد. از IMEI، شماره تلفن یا شناسه سخت‌افزاری حساس برای شناسایی کاربران استفاده نمی‌شود.
+
+اطلاعات Session
+
+فیلدنوعوضعیتsession_idUUIDrequires_source_changeinstallation_idUUIDrequires_source_changestarted_atdatetimerequires_source_changeended_atdatetimerequires_source_changeduration_secondsintegerderivedapp_versionstringrequires_source_changetermination_reasonstringrequires_source_change
+
+اطلاعات VPN
+
+فیلدنوعوضعیتconnect_attemptsintegerrequires_source_changeconnect_successesintegerrequires_source_changeconnect_failuresintegerrequires_source_changedisconnect_countintegerrequires_source_changereconnect_countintegerrequires_source_changeconnection_duration_secondsintegerderiveddownload_bytesintegerrequires_source_changeupload_bytesintegerrequires_source_changeselected_config_hashstringrequires_source_changecore_start_successbooleanrequires_source_changecore_error_countintegerrequires_source_change
+
+اطلاعات تست سرعت GoatVPN
+
+test_id
+
+test_type
+
+config_hash
+
+started_at
+
+completed_at
+
+result_status
+
+download_speed_kbps
+
+upload_speed_kbps
+
+latency_ms
+
+duration_ms
+
+bytes_downloaded
+
+failure_reason
+
+اطلاعات خطا
+
+error_id
+
+installation_id
+
+session_id
+
+error_category
+
+error_code
+
+message
+
+occurred_at
+
+app_version
+
+stack_hash
+
+ارسال Stack Trace کامل و اطلاعات شخصی باید محدود و کنترل‌شده باشد. اطلاعات محرمانه و لینک کانفیگ‌ها نباید در لاگ ارسال شوند.
+
+رویدادهای استاندارد GoatVPN
+
+APP_FIRST_OPEN
+
+APP_SESSION_START
+
+APP_SESSION_END
+
+APP_UPDATE
+
+VPN_CONNECT_ATTEMPT
+
+VPN_CONNECT_SUCCESS
+
+VPN_CONNECT_FAILURE
+
+VPN_DISCONNECT
+
+VPN_RECONNECT
+
+CONFIG_SELECTED
+
+CONFIG_SWITCHED
+
+CORE_STARTED
+
+CORE_STOPPED
+
+SPEED_TEST_COMPLETED
+
+APP_ERROR
+
+APP_CRASH
+
+شاخص‌های محاسبه‌شده
+
+نصب‌های جدید روزانه
+
+تعداد نصب‌های تجمعی
+
+کاربران فعال روزانه (DAU)
+
+کاربران فعال هفتگی (WAU)
+
+کاربران فعال ماهانه (MAU)
+
+نرخ موفقیت اتصال
+
+میانگین مدت اتصال
+
+میانگین مصرف دانلود
+
+میانگین مصرف آپلود
+
+تعداد خطا به ازای هر Session
+
+نرخ Crash
+
+نرخ بازگشت کاربران
+
+تعریف کاربر فعال: نصب یکتایی که حداقل یک رویداد معتبر APP_SESSION_START در بازه زمانی موردنظر داشته باشد.
+
+5. استاندارد شاخص‌ها و فرمول‌ها
+
+5.1 نرخ موفقیت تست
+
+pass_rate = passed_tests / (passed_tests + failed_tests) * 100
+
+تست‌های INCONCLUSIVE در مخرج این شاخص وارد نمی‌شوند و جداگانه گزارش می‌شوند.
+
+5.2 نرخ موفقیت اتصال
+
+connection_success_rate = successful_connections / connection_attempts * 100
+
+5.3 DAU
+
+تعداد installation_id یکتایی که در روز حداقل یک Session معتبر داشته‌اند.
+
+5.4 WAU و MAU
+
+به‌ترتیب تعداد installation_id یکتا در 7 روز و 30 روز اخیر.
+
+5.5 میانگین سرعت
+
+average_speed = SUM(valid_speed_samples) / COUNT(valid_speed_samples)
+
+نمونه‌های نامعتبر یا فاقد سرعت از محاسبه حذف می‌شوند.
+
+5.6 نرخ موفقیت Workflow
+
+workflow_success_rate = successful_runs / completed_runs * 100
+
+اجرای Cancelled جداگانه گزارش می‌شود.
+
+5.7 زمان انتظار صف
+
+queue_wait = job_claimed_at - job_created_at
+
+اگر زمان Claim موجود نباشد، این مقدار قابل محاسبه نیست.
+
+5.8 وضعیت آنلاین Probe
+
+Online: آخرین Heartbeat حداکثر 10 دقیقه قبل
+
+Delayed: آخرین Heartbeat بین 10 تا 30 دقیقه
+
+Offline: بیشتر از 30 دقیقه
+
+Unknown: هنوز هیچ Heartbeat ثبت نشده
+
+این وضعیت مستقل از وضعیت Jobهای صف است.
+
+6. دیتابیس GMVPN Admin
+
+پیشنهاد اولیه: PostgreSQL.
+
+دلیل انتخاب: تراکنش، ایندکس‌گذاری، JSONB، مدیریت داده‌های زمان‌دار و توسعه‌پذیری.
+
+6.1 جداول اصلی
+
+admin_users
+
+id
+
+username
+
+password_hash
+
+created_at
+
+last_login_at
+
+is_active
+
+projects
+
+id
+
+project_key
+
+name
+
+repository
+
+source_type
+
+enabled
+
+created_at
+
+source_instances
+
+id
+
+project_id
+
+instance_id
+
+instance_type
+
+app_version
+
+registered_at
+
+last_seen_at
+
+status
+
+metadata_json
+
+ingestion_events
+
+id
+
+event_id
+
+source
+
+source_instance_id
+
+event_type
+
+occurred_at
+
+received_at
+
+sequence_number
+
+correlation_id
+
+session_id
+
+payload_json
+
+schema_version
+
+processing_status
+
+Unique constraint:
+
+source + source_instance_id + event_id
+
+backend_metrics
+
+id
+
+captured_at
+
+metric_name
+
+metric_value
+
+unit
+
+dimensions_json
+
+source_status
+
+app_events
+
+id
+
+installation_id
+
+session_id
+
+event_type
+
+occurred_at
+
+payload_json
+
+app_version
+
+probe_events
+
+id
+
+probe_id
+
+batch_id
+
+event_type
+
+occurred_at
+
+payload_json
+
+github_metrics
+
+id
+
+repository
+
+captured_at
+
+metric_name
+
+metric_value
+
+dimensions_json
+
+system_snapshots
+
+id
+
+captured_at
+
+source
+
+snapshot_type
+
+data_json
+
+metric_definitions
+
+id
+
+metric_key
+
+display_name
+
+description
+
+unit
+
+calculation_method
+
+source
+
+availability_status
+
+refresh_interval_seconds
+
+collector_runs
+
+id
+
+collector_name
+
+started_at
+
+completed_at
+
+status
+
+records_received
+
+records_rejected
+
+error_message
+
+schema_versions
+
+id
+
+source
+
+schema_version
+
+activated_at
+
+compatibility_notes
+
+6.2 جداول تکمیلی
+
+backend_run_history
+
+probe_batch_history
+
+probe_heartbeat_history
+
+subscription_snapshots
+
+workflow_run_history
+
+vpn_connection_history
+
+app_session_history
+
+daily_usage_metrics
+
+این جداول به‌تدریج با فعال شدن منابع مربوطه پر می‌شوند.
+
+6.3 سیاست نگهداری
+
+رویدادهای خام: 90 روز
+
+Snapshotهای متریک: 90 روز
+
+تاریخچه اجرای Backend: 90 روز
+
+تاریخچه Batchهای Probe: 90 روز
+
+تاریخچه Heartbeat خام: 30 روز
+
+آمار تجمیعی روزانه: قابل نگهداری بلندمدت
+
+لاگ‌های امنیتی و ورود مدیر: حداقل 90 روز
+
+پس از حذف داده خام 90 روزه، آمار تجمیعی روزانه نباید حذف شود.
+
+7. قرارداد API
+
+Base URL:
+
+https://admin-api.example.com/api/v1
+
+دامنه بالا نمونه است و آدرس واقعی در زمان استقرار تعیین می‌شود.
+
+7.1 احراز هویت مدیر
+
+POST /auth/login POST /auth/refresh POST /auth/logout GET /auth/me
+
+مدیر واحد است.
+
+توکن‌های مدیر با توکن‌های دستگاه‌های GoatVPN و Probe متفاوت‌اند.
+
+7.2 دریافت Dashboard
+
+GET /dashboard
+
+خروجی:
+
+تعداد کانفیگ‌ها
+
+وضعیت Backend
+
+وضعیت Probe
+
+تعداد دستگاه‌های آنلاین
+
+تعداد نصب‌های GoatVPN
+
+کاربران فعال
+
+وضعیت Subscription
+
+وضعیت GitHub Workflows
+
+آخرین خطاها
+
+آخرین زمان دریافت اطلاعات هر منبع
+
+هر شاخص همراه status و updated_at ارائه می‌شود.
+
+7.3 APIهای Backend
+
+GET /backend/overview GET /backend/configs GET /backend/tests GET /backend/probe-queue GET /backend/scheduler GET /backend/runs GET /backend/errors
+
+7.4 APIهای GoatVPN
+
+GET /goatvpn/overview GET /goatvpn/installations GET /goatvpn/active-users GET /goatvpn/sessions GET /goatvpn/connections GET /goatvpn/speed-tests GET /goatvpn/errors GET /goatvpn/versions
+
+7.5 APIهای Probe
+
+GET /probe/overview GET /probe/devices GET /probe/heartbeats GET /probe/batches GET /probe/results GET /probe/errors
+
+7.6 APIهای GitHub و Subscription
+
+GET /github/repositories GET /github/workflows GET /github/releases GET /github/commits GET /subscription/overview GET /subscription/history GET /subscription/protocols
+
+7.7 API تاریخچه
+
+تمام APIهای تاریخچه باید امکان فیلتر داشته باشند:
+
+from
+
+to
+
+interval
+
+source
+
+project
+
+metric
+
+status
+
+مثال:
+
+GET /history?metric=active_users_daily&from=2026-12-01&to=2026-12-20&interval=day
+
+8. زمان‌بندی دریافت اطلاعات
+
+منبعتناوب اولیهنوع دریافتGitHub Repository15 دقیقهPollingGitHub Workflow5 دقیقهPollingSubscription15 دقیقهSnapshotBackend Overview5 دقیقهPollingBackend Scheduler1 دقیقهPollingBackend Run Historyهنگام پایان اجراEventProbe Results1 تا 5 دقیقهIngestionProbe Heartbeat5 دقیقهEventGoatVPN Eventsپس از رویداد / BatchEventGoatVPN Installationاولین اجراEventAdmin Dashboard30 ثانیهAPI Refresh
+
+اپ Admin باید دو حالت به‌روزرسانی داشته باشد:
+
+دستی با دکمه Refresh
+
+خودکار با زمان‌بندی قابل تنظیم
+
+زمان دریافت اطلاعات از منبع باید از زمان آخرین به‌روزرسانی UI تفکیک شود.
+
+9. مدیریت خطا و ارتباطات
+
+9.1 وضعیت منابع
+
+هر منبع یکی از وضعیت‌های زیر را دارد:
+
+HEALTHY
+
+DEGRADED
+
+OFFLINE
+
+AUTH_ERROR
+
+RATE_LIMITED
+
+UNKNOWN
+
+9.2 سیاست Retry
+
+برای فرستنده‌های Android:
+
+Retry با Exponential Backoff
+
+حفظ Event ID در تمام تلاش‌ها
+
+صف پایدار محلی
+
+حذف رویداد فقط پس از تأیید دریافت
+
+محدودیت اندازه Batch
+
+جلوگیری از رشد نامحدود صف
+
+برای Collectorها:
+
+ثبت زمان شروع و پایان
+
+ثبت تعداد رکوردهای خوانده‌شده
+
+ثبت تعداد رکوردهای ردشده
+
+ثبت خطا و علت
+
+جلوگیری از اجرای هم‌زمان چند Collector یکسان
+
+ادامه از Cursor یا نقطه آخر موفق در صورت پشتیبانی منبع
+
+9.3 زمان‌های نامعتبر
+
+زمان دستگاه ممکن است اشتباه باشد.
+
+بنابراین:
+
+occurred_at زمان ادعاشده توسط فرستنده است.
+
+received_at زمان ثبت روی Admin Backend است.
+
+اختلاف زیاد ساعت باید با flag مشخص شود.
+
+ترتیب پردازش فقط بر مبنای ساعت دستگاه تعیین نشود.
+
+10. امنیت
+
+10.1 تفکیک Credential
+
+سه دسته Credential مستقل:
+
+Admin User Token
+
+GoatVPN/Probe Device Token
+
+Backend/GitHub Collector Credentials
+
+هیچ Credential مدیریتی داخل اپ Android قرار نمی‌گیرد.
+
+10.2 مجوزها
+
+GitHub: حداقل مجوز Read-only
+
+Backend Collector: دسترسی فقط خواندن به داده‌های موردنیاز
+
+GoatVPN: ارسال رویدادهای نصب و عملکرد
+
+Probe: ارسال Heartbeat، Batch و نتایج
+
+Admin: فقط خواندن در نسخه اول
+
+10.3 داده‌های ممنوع
+
+موارد زیر نباید به Admin ارسال شوند:
+
+رمز عبور
+
+GitHub Personal Access Token
+
+توکن‌های خصوصی سرویس‌ها
+
+لینک خام کانفیگ‌ها
+
+اطلاعات شناسایی حساس سخت‌افزاری
+
+اطلاعات شخصی غیرضروری
+
+محتوای کامل فایل‌های تنظیمات محرمانه
+
+11. ساختار اپلیکیشن Android Admin
+
+صفحات پیشنهادی:
+
+Dashboard
+
+Projects
+
+GoatVPN
+
+Probe
+
+Backend
+
+Configurations
+
+Subscription
+
+GitHub
+
+Workflow Monitor
+
+Metrics & Analytics
+
+Error Center
+
+Data Sources
+
+History
+
+Settings
+
+Dashboard
+
+نمایش:
+
+وضعیت کلی اکوسیستم
+
+تعداد کانفیگ‌های سالم و فعال
+
+وضعیت چرخه Backend
+
+وضعیت صف Probe
+
+تعداد Probeهای آنلاین
+
+تعداد نصب‌های GoatVPN
+
+DAU / WAU / MAU
+
+وضعیت انتشار Subscription
+
+وضعیت Workflowها
+
+آخرین خطاها
+
+اگر شاخصی هنوز پیاده‌سازی نشده، کارت آن باید وضعیت «در انتظار اتصال منبع» نشان دهد.
+
+Data Sources
+
+صفحه‌ای برای مشاهده:
+
+وضعیت هر منبع
+
+آخرین دریافت موفق
+
+آخرین دریافت ناموفق
+
+زمان تأخیر داده
+
+تعداد رکوردهای دریافت‌شده
+
+خطای احراز هویت
+
+تعداد رویدادهای در صف
+
+نسخه Schema
+
+12. توسعه‌پذیری عملیات مدیریتی
+
+نسخه اول فقط Read-only است.
+
+اما API باید طوری طراحی شود که عملیات آینده قابل اضافه شدن باشند.
+
+نمونه عملیات آینده:
+
+اجرای دستی Backend
+
+توقف یا شروع چرخه مشخص
+
+مدیریت انتشار Subscription
+
+درخواست تست مجدد کانفیگ
+
+مدیریت وضعیت Probe
+
+کنترل تنظیمات سیستم
+
+هیچ عملیات مدیریتی نباید صرفاً با باز کردن یک صفحه یا Refresh اجرا شود.
+
+در آینده هر عملیات باید شامل موارد زیر باشد:
+
+درخواست مدیر
+
+شناسه درخواست
+
+شرح عملیات
+
+پارامترها
+
+زمان درخواست
+
+تأیید صریح مدیر
+
+نتیجه اجرا
+
+لاگ ممیزی
+
+13. ترتیب اجرای فنی
+
+مرحله 1 — طراحی و ساخت Admin Database
+
+ایجاد PostgreSQL
+
+ایجاد جداول اصلی و ایندکس‌ها
+
+تعریف Metric Registry
+
+تعریف Schema Versioning
+
+ایجاد سیاست Retention
+
+مرحله 2 — ساخت Admin Backend
+
+پیاده‌سازی احراز هویت
+
+پیاده‌سازی Ingestion API
+
+پیاده‌سازی Query API
+
+پیاده‌سازی Collectorها
+
+پیاده‌سازی محاسبات
+
+پیاده‌سازی Logging و Monitoring
+
+مرحله 3 — اتصال منابع فعلی
+
+GitHub
+
+Backend SQLite export
+
+Subscription
+
+Probe Results
+
+اطلاعات قابل استخراج GoatVPN
+
+مرحله 4 — ساخت Android Admin
+
+پیاده‌سازی صفحه‌ها
+
+اتصال APIها
+
+نمایش وضعیت منابع
+
+نمودارهای تاریخی
+
+Refresh دستی و خودکار
+
+مدیریت خطاهای دریافت
+
+مرحله 5 — توسعه فرستنده‌ها
+
+GoatVPN Telemetry
+
+Probe Heartbeat
+
+Probe Batch Lifecycle
+
+Backend Run History
+
+Backend Queue Snapshots
+
+مرحله 6 — آزمون یکپارچگی
+
+بررسی صحت داده
+
+بررسی Retry
+
+بررسی Duplicate Events
+
+بررسی قطع اینترنت
+
+بررسی داده ناقص
+
+بررسی اختلاف ساعت
+
+بررسی Retention
+
+بررسی امنیت
+
+14. معیارهای پذیرش پروژه
+
+پروژه زمانی آماده بهره‌برداری اولیه است که:
+
+تمام منابع فعلی در Admin قابل مشاهده باشند.
+
+تمام داده‌های نمایش داده‌شده قابل ردیابی به منبع باشند.
+
+شاخص‌های محاسبه‌شده فرمول مشخص داشته باشند.
+
+داده‌های دریافت‌نشده با صفر اشتباه نشوند.
+
+API از رویدادهای تکراری جلوگیری کند.
+
+قطع موقت اینترنت باعث از دست رفتن رویدادهای صف‌شده نشود.
+
+تاریخچه 90 روزه قابل جست‌وجو باشد.
+
+داده‌های خام و محاسباتی از هم جدا باشند.
+
+هیچ اطلاعات حساس کانفیگ وارد اپ Admin نشود.
+
+تمام صفحات Admin فقط از Admin API اطلاعات بگیرند.
+
+وضعیت و زمان آخرین دریافت هر منبع قابل مشاهده باشد.
+
+اضافه کردن یک شاخص جدید نیازمند بازطراحی معماری نباشد.
+
+اپلیکیشن Admin در زمان خاموش بودن یکی از منابع دیگر همچنان کار کند.
+
+عملیات مدیریتی در نسخه اول غیرفعال باشد.
+
+15. تصمیمات فنی تثبیت‌شده و موارد باز
+
+تصمیمات تثبیت‌شده
+
+Android برای اپ Admin
+
+یک مدیر
+
+تاریخچه 90 روزه
+
+Admin Backend مستقل
+
+Admin Database مستقل
+
+API مرکزی
+
+استاندارد Event Envelope
+
+نسخه‌بندی Schema
+
+Idempotency
+
+Retry و صف پایدار
+
+مرحله اول Read-only
+
+نگهداری آمار تجمیعی پس از حذف داده خام
+
+جداسازی داده خام و شاخص‌های محاسبه‌شده
+
+مواردی که پیش از پیاده‌سازی باید نهایی شوند
+
+زبان و Framework دقیق Admin Backend
+
+محل استقرار و دامنه API
+
+محل میزبانی PostgreSQL
+
+نحوه نگهداری Secretها
+
+روش اجرای Collectorهای دوره‌ای
+
+محدودیت مصرف اینترنت و اندازه Batch
+
+روش پشتیبان‌گیری و بازیابی دیتابیس
+
+قانون مهم توسعه
+
+هیچ‌یک از پروژه‌های فعلی GoatVPN، Probe و Backend نباید بدون بررسی وابستگی‌ها تغییر کنند.
+
+تمام تغییرات باید روی شاخه مشخص، با Commit مستقل، Build/Test و گزارش نتیجه انجام شوند.
+
+این سند مرجع اصلی قرارداد ارتباطی GMVPN Admin است. هر تغییر آینده باید با آن سازگار باشد یا نسخه جدیدی از قرارداد را معرفی کند.
