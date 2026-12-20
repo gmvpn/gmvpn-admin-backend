@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -273,7 +273,7 @@ class DailyUsageMetric(Base):
     __tablename__ = "daily_usage_metrics"
     __table_args__ = (UniqueConstraint("metric_date", "metric_key", "dimensions_hash", name="uq_daily_usage_metric_dimension"),)
     id: Mapped[uuid.UUID] = uuid_pk()
-    metric_date: Mapped[datetime] = mapped_column(Date, nullable=False)
+    metric_date: Mapped[date] = mapped_column(Date, nullable=False)
     metric_key: Mapped[str] = mapped_column(String(140), nullable=False)
     metric_value: Mapped[Decimal | None] = mapped_column(Numeric(24, 6))
     dimensions_hash: Mapped[str] = mapped_column(String(128), nullable=False, default="{}")
