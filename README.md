@@ -108,3 +108,48 @@ List endpoints accept bounded `limit` and `offset` parameters. The maximum page 
 Metric responses carry `value`, `unit`, `status`, `updated_at`, and `source`. A missing value is `null`, never a synthetic zero. Empty/not-yet-connected collectors report `not_implemented` or `requires_source_change`; release and commit collectors are explicitly marked `not_implemented` until their adapters are built. Source health is computed from the most recent persisted timestamp and its configured freshness window; it is not a live connectivity probe.
 
 The dashboard is a read model over records already present in the Admin database. It does not itself call GitHub, the operational Backend, Subscription, GoatVPN, or Probe. Collector integration and metric processing remain separate steps.
+
+
+## Read-only source collectors
+
+The first source adapters are operator-invoked and are not exposed as public API
+operations. They run inside the trusted Admin Backend environment and write
+only to the independent Admin database:
+
+```bash
+# Run a specific collector
+docker compose exec api python -m app.run_collectors --collector github
+docker compose exec api python -m app.run_collectors --collector subscription
+docker compose exec api python -m app.run_collectors --collector backend
+
+# Run all adapters in sequence
+docker compose exec api python -m app.run_collectors --collector all
+```
+
+- **GitHub:** reads metadata, latest commit metadata and up to 100 recent Actions
+  runs per allow-listed repository. Workflow records are upserted by GitHub run
+  ID; repository metrics are timestamped observations. The default allow-list
+  follows the contract. Configure a fine-grained read-only token through the
+  deployment secret store for private repository metadata and Actions access.
+- **Subscription:** reads the configured HTTPS raw subscription file, computes
+  its content hash and protocol counts in memory, and stores only the counts,
+  hash and snapshot time. Raw lines and configuration links are never persisted
+  or returned. Identical content hashes do not create duplicate snapshots.
+- **Backend:** currently records `requires_source_change`. The operational
+  Backend does not yet expose an approved structured read-only export API.
+  This adapter deliberately does not open its SQLite database, download
+  database files, inspect sensitive Git contents, or modify operational repos.
+
+The collector CLI accepts only the fixed collector names `github`,
+`subscription`, `backend`, and `all`. Repository allow-lists and the
+Subscription URL are deployment configuration, never request parameters.
+The Subscription URL is restricted to HTTPS on `raw.githubusercontent.com`.
+Collector exceptions and persisted error messages are sanitized; response
+bodies, credentials and raw configuration lines are not logged.
+
+No automatic schedule is enabled yet. Configure a trusted scheduler only after
+deployment secrets, outbound egress restrictions, monitoring, and database
+backups are ready. Suggested initial intervals are GitHub 5–15 minutes and
+Subscription 15 minutes. Backend collection remains blocked until its source
+export contract is approved. These collectors are read-only and do not dispatch
+or mutate work in any operational GMVPN repository.
