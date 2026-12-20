@@ -1,6 +1,6 @@
 # GMVPN Admin Backend
 
-Private control plane for the GMVPN Admin ecosystem.
+Control plane for the GMVPN Admin ecosystem.
 
 ## Authoritative contract
 
@@ -8,7 +8,7 @@ Private control plane for the GMVPN Admin ecosystem.
 
 ## Security architecture
 
-- This repository is **Private** and contains the Admin API, models, migrations, and server-side logic.
+- The target deployment keeps this repository **Private**. By the owner's explicit temporary decision, it remains **Public during development and testing**; no real credentials, production data, or secret configuration may be committed. Set it to Private before production use.
 - PostgreSQL is an independent Admin database, separate from all operational GMVPN databases.
 - PostgreSQL must remain on a private network. No public database port is published.
 - Only this Backend connects directly to PostgreSQL.
@@ -24,8 +24,9 @@ Private control plane for the GMVPN Admin ecosystem.
 - SQLAlchemy models and additive Alembic migrations for core contract, supplementary history, authentication sessions, API credentials, and audit records.
 - Admin login/refresh/logout with Argon2id password hashing, short-lived JWT access tokens, rotating opaque refresh tokens, DB-backed session revocation, and persistent login throttling.
 - Source/instance-bound device ingestion credentials stored as hashes, bounded event batches, schema validation, sensitive-payload rejection, and PostgreSQL idempotent inserts.
-- Alembic migration framework with an initial baseline migration.
+- Explicit, linear Alembic migrations; CI applies them to PostgreSQL 17 and checks ORM/database schema parity.
 - PostgreSQL connectivity and migration configuration.
+- Contract-based retention command: raw operational history is pruned after 90 days, raw Probe heartbeats after 30 days, and daily aggregates are preserved.
 
 ## Not yet production-enabled
 
@@ -72,6 +73,15 @@ docker compose exec api python -m app.issue_device_credential --name probe-prima
 
 The credential is displayed once. Store it in the sender's protected secret storage. Only its SHA-256 hash is stored by Admin Backend. It is bound to the selected source and instance, has the `ingest:events` scope, and expires after 90 days by default.
 
-Event batches are limited to 100 events by default. Each event must use schema version 1, include timezone-aware `occurred_at` and `sent_at` timestamps, and match the credential's source and instance. Duplicate events are acknowledged but not inserted again. Payloads containing obvious credential keys or raw proxy/config URI schemes are rejected.
+Event batches are limited to 100 events by default. Each event must use schema version 1, include timezone-aware `occurred_at` and `sent_at` timestamps, and match the credential's source and instance. Duplicate events are acknowledged but not inserted again. Payloads containing credential keys, raw proxy/config URI schemes, or sensitive hardware/personal identifiers are rejected.
+
+Apply contract retention from a trusted daily scheduler after deployment:
+
+```bash
+docker compose exec api python -m app.retention --dry-run
+docker compose exec api python -m app.retention
+```
+
+The dry run reports eligible row counts only. The command intentionally preserves `daily_usage_metrics`; do not schedule it until database backups and restore procedures are configured.
 
 The first version deliberately does not expose a public endpoint for creating, listing, or revoking credentials. Credential issuance is an operator-side command; revocation can be performed directly by an authorized database operator until the management API is implemented.
