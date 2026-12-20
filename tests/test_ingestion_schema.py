@@ -1,0 +1,53 @@
+from datetime import datetime, timezone
+from uuid import uuid4
+
+import pytest
+from pydantic import ValidationError
+
+from app.ingestion import EventEnvelope, IngestBatch
+
+
+def valid_event():
+    return {
+        "event_id": str(uuid4()),
+        "schema_version": 1,
+        "source": "probe",
+        "source_instance_id": "probe-installation-01",
+        "event_type": "PROBE_BATCH_COMPLETED",
+        "occurred_at": datetime.now(timezone.utc).isoformat(),
+        "sent_at": datetime.now(timezone.utc).isoformat(),
+        "sequence_number": 12,
+        "correlation_id": str(uuid4()),
+        "session_id": str(uuid4()),
+        "payload": {"processed_count": 10},
+        "metadata": {"app_version": "1.0.0", "platform": "android"},
+    }
+
+
+def test_event_envelope_accepts_contract_fields_and_normalizes_utc():
+    event = EventEnvelope.model_validate(valid_event())
+    assert event.source == "probe"
+    assert event.occurred_at.utcoffset().total_seconds() == 0
+
+
+def test_event_envelope_rejects_naive_timestamps():
+    data = valid_event()
+    data["occurred_at"] = "2026-12-20T08:30:00"
+    with pytest.raises(ValidationError):
+        EventEnvelope.model_validate(data)
+
+
+def test_event_envelope_rejects_unknown_fields():
+    data = valid_event()
+    data["secret"] = "must-not-be-accepted"
+    with pytest.raises(ValidationError):
+        EventEnvelope.model_validate(data)
+
+
+def test_batch_is_bounded_and_requires_at_least_one_event():
+    with pytest.raises(ValidationError):
+        IngestBatch.model_validate({"batch_id": str(uuid4()), "source": "probe", "events": []})
+    batch = IngestBatch.model_validate(
+        {"batch_id": str(uuid4()), "source": "probe", "events": [valid_event()]}
+    )
+    assert len(batch.events) == 1
