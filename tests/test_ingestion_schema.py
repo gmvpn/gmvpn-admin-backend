@@ -51,3 +51,11 @@ def test_batch_is_bounded_and_requires_at_least_one_event():
         {"batch_id": str(uuid4()), "source": "probe", "events": [valid_event()]}
     )
     assert len(batch.events) == 1
+
+
+def test_sensitive_payload_keys_and_embedded_config_links_are_rejected():
+    from app.ingestion import _contains_sensitive_content
+
+    assert _contains_sensitive_content({"access_token": "do-not-ingest"})
+    assert _contains_sensitive_content({"debug": "received link: vless://example"})
+    assert not _contains_sensitive_content({"config_hash": "a1b2c3", "download_speed_kbps": 42})
