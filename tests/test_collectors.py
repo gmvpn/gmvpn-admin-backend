@@ -2,20 +2,16 @@ from datetime import datetime, timezone
 
 import httpx
 import pytest
+from sqlalchemy import delete, select
 
-from app.collectors import (
-    _subscription_counts,
-    collect_github,
-    validate_subscription_url,
-)
+from app.collectors import _subscription_counts, collect_github, validate_subscription_url
+from app.config import settings
 from app.database import SessionLocal
 from app.models import CollectorRun, GithubMetric, WorkflowRunHistory
-from app.config import settings
-from sqlalchemy import delete, select
 
 
 def test_subscription_parser_hashes_without_returning_raw_content():
-    body = b"vless://secret-one\nvless://secret-one\nss://secret-two\n# comment\n"
+    body = b"vless://secret-one\\nvless://secret-one\\nss://secret-two\\n# comment\\n"
     total, protocols, digest = _subscription_counts(body)
 
     assert total == 2
@@ -51,6 +47,7 @@ def test_github_collector_persists_metadata_and_upserts_workflow(monkeypatch):
             })
         if path == f"/repos/{repository}/commits":
             return httpx.Response(200, json=[{
+                "sha": "b" * 40,
                 "commit": {"author": {"date": "2026-12-20T08:00:00Z"}}
             }])
         if path == f"/repos/{repository}/actions/runs":
@@ -62,6 +59,7 @@ def test_github_collector_persists_metadata_and_upserts_workflow(monkeypatch):
                 "conclusion": "success",
                 "run_started_at": "2026-12-20T08:00:00Z",
                 "updated_at": "2026-12-20T08:00:30Z",
+                "completed_at": "2026-12-20T08:00:30Z",
                 "head_branch": "main",
                 "head_sha": "a" * 40,
                 "actor": {"login": "test-actor"},
@@ -69,10 +67,10 @@ def test_github_collector_persists_metadata_and_upserts_workflow(monkeypatch):
         return httpx.Response(404, json={"message": "unexpected request"})
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
+    test_started_at = datetime.now(timezone.utc)
     with SessionLocal() as db:
         db.execute(delete(WorkflowRunHistory).where(WorkflowRunHistory.run_id == "987654321"))
         db.execute(delete(GithubMetric).where(GithubMetric.repository == repository))
-        db.execute(delete(CollectorRun).where(CollectorRun.collector_name == "github"))
         db.commit()
         try:
             first = collect_github(db, client=client)
@@ -91,6 +89,11 @@ def test_github_collector_persists_metadata_and_upserts_workflow(monkeypatch):
         finally:
             db.execute(delete(WorkflowRunHistory).where(WorkflowRunHistory.run_id == "987654321"))
             db.execute(delete(GithubMetric).where(GithubMetric.repository == repository))
-            db.execute(delete(CollectorRun).where(CollectorRun.collector_name == "github"))
+            db.execute(
+                delete(CollectorRun).where(
+                    CollectorRun.collector_name == "github",
+                    CollectorRun.started_at >= test_started_at,
+                )
+            )
             db.commit()
             client.close()
