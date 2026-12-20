@@ -58,10 +58,13 @@ def _contains_sensitive_content(value: Any) -> bool:
     forbidden_fragments = (
         "password", "passwd", "token", "secret", "authorization", "private_key",
         "config_url", "config_link", "raw_config", "connection_uri",
+        "imei", "imsi", "phone", "email", "serial_number", "android_id",
+        "mac_address", "hardware_id", "advertising_id", "subscriber_id",
+        "sim_serial", "device_id",
     )
     if isinstance(value, dict):
         for key, child in value.items():
-            normalized_key = str(key).casefold().replace("-", "_")
+            normalized_key = re.sub(r"[^a-z0-9]+", "_", str(key).casefold()).strip("_")
             if any(fragment in normalized_key for fragment in forbidden_fragments) or _contains_sensitive_content(child):
                 return True
     elif isinstance(value, list):
