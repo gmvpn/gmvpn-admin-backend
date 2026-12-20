@@ -425,12 +425,47 @@ def github_workflows(admin: AdminUser = Depends(get_current_admin), db: Session 
 
 @router.get("/github/releases")
 def github_releases(admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)) -> dict[str, Any]:
-    return {"items": [], "total": 0, "status": "not_implemented", "reason": "Release metadata collector is not connected yet"}
+    rows = db.scalars(
+        select(GithubMetric)
+        .where(GithubMetric.metric_name == "repository_latest_release")
+        .order_by(GithubMetric.captured_at.desc())
+        .limit(2000)
+    ).all()
+    latest: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        dimensions = row.dimensions_json or {}
+        repository = row.repository
+        if repository not in latest and dimensions.get("tag_name"):
+            latest[repository] = {
+                "repository": repository,
+                "tag_name": dimensions.get("tag_name"),
+                "published_at": dimensions.get("published_at"),
+                "captured_at": _iso(row.captured_at),
+            }
+    items = list(latest.values())
+    return {"items": items, "total": len(items), "status": "available" if items else "not_implemented"}
 
 
 @router.get("/github/commits")
 def github_commits(admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)) -> dict[str, Any]:
-    return {"items": [], "total": 0, "status": "not_implemented", "reason": "Commit history collector is not connected yet"}
+    rows = db.scalars(
+        select(GithubMetric)
+        .where(GithubMetric.metric_name == "repository_last_commit")
+        .order_by(GithubMetric.captured_at.desc())
+        .limit(2000)
+    ).all()
+    latest: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        dimensions = row.dimensions_json or {}
+        repository = row.repository
+        if repository not in latest and dimensions.get("commit_sha"):
+            latest[repository] = {
+                "repository": repository,
+                "commit_sha": dimensions.get("commit_sha"),
+                "captured_at": _iso(row.captured_at),
+            }
+    items = list(latest.values())
+    return {"items": items, "total": len(items), "status": "available" if items else "not_implemented"}
 
 
 @router.get("/subscription/overview")
