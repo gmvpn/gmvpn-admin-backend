@@ -188,6 +188,23 @@ def _metric(db: Session, key: str, *, source: str, unit: str | None = None) -> d
         row = db.scalar(select(GithubMetric).where(GithubMetric.metric_name == key).order_by(GithubMetric.captured_at.desc()).limit(1))
         if row is not None:
             value, updated_at, actual_unit, status = row.metric_value, row.captured_at, actual_unit, "available"
+    elif source == "subscription":
+        row = db.scalar(select(SubscriptionSnapshot).order_by(SubscriptionSnapshot.captured_at.desc()).limit(1))
+        if row is not None and key == "subscription_total_published":
+            value, updated_at, status = row.total_configs, row.captured_at, "available"
+    elif source == "installations":
+        value = _count(db, SourceInstance, SourceInstance.instance_type == "goatvpn")
+        updated_at = db.scalar(select(func.max(SourceInstance.last_seen_at)).where(SourceInstance.instance_type == "goatvpn"))
+        status = "available" if value > 0 else "requires_source_change"
+    elif source == "probe":
+        cutoff = datetime.now(timezone.utc) - timedelta(minutes=10)
+        latest_per_probe = select(
+            ProbeHeartbeatHistory.probe_id,
+            func.max(ProbeHeartbeatHistory.sent_at).label("last_seen"),
+        ).group_by(ProbeHeartbeatHistory.probe_id).subquery()
+        value = int(db.scalar(select(func.count()).select_from(latest_per_probe).where(latest_per_probe.c.last_seen >= cutoff)) or 0)
+        updated_at = db.scalar(select(func.max(ProbeHeartbeatHistory.sent_at)))
+        status = "available" if updated_at is not None else "requires_source_change"
     elif source == "daily":
         row = db.scalar(select(DailyUsageMetric).where(DailyUsageMetric.metric_key == key).order_by(DailyUsageMetric.metric_date.desc()).limit(1))
         if row is not None:
@@ -235,12 +252,12 @@ def dashboard(
         _metric(db, "active_configs", source="backend", unit="configs"),
         _metric(db, "healthy_configs", source="backend", unit="configs"),
         _metric(db, "probe_pending_jobs", source="backend", unit="jobs"),
-        _metric(db, "probe_online_devices", source="backend", unit="devices"),
-        _metric(db, "goatvpn_installations_total", source="daily", unit="installations"),
+        _metric(db, "probe_online_devices", source="probe", unit="devices"),
+        _metric(db, "goatvpn_installations_total", source="installations", unit="installations"),
         _metric(db, "goatvpn_dau", source="daily", unit="users"),
         _metric(db, "goatvpn_wau", source="daily", unit="users"),
         _metric(db, "goatvpn_mau", source="daily", unit="users"),
-        _metric(db, "subscription_total_published", source="backend", unit="configs"),
+        _metric(db, "subscription_total_published", source="subscription", unit="configs"),
         _metric(db, "github_workflow_success_rate_24h", source="github", unit="percent"),
     ]
     latest_events = db.scalars(select(IngestionEvent).order_by(IngestionEvent.received_at.desc()).limit(10)).all()
@@ -251,6 +268,7 @@ def dashboard(
         "metrics": metrics,
         "sources": sources,
         "recent_events": [_event_dict(row) for row in latest_events],
+        "recent_errors": [_event_dict(row) for row in recent_errors],
         "recent_workflows": [
             _model_dict(row, ("repository", "workflow_id", "run_id", "run_number", "status", "conclusion", "started_at", "completed_at", "duration_seconds", "branch", "commit_sha", "actor"))
             for row in recent_workflows
