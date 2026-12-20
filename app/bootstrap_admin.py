@@ -4,7 +4,7 @@ import re
 from sqlalchemy import func, select
 
 from app.database import SessionLocal
-from app.models import AdminUser
+from app.models import AdminUser, AuditLog
 from app.security import hash_password
 
 
@@ -23,7 +23,10 @@ def main() -> None:
         existing = db.scalar(select(func.count()).select_from(AdminUser))
         if existing:
             raise SystemExit("Bootstrap refused: an admin account already exists.")
-        db.add(AdminUser(username=username, password_hash=hash_password(password), is_active=True))
+        admin = AdminUser(username=username, password_hash=hash_password(password), is_active=True)
+        db.add(admin)
+        db.flush()
+        db.add(AuditLog(actor_type="system", actor_id="bootstrap-cli", action="admin.bootstrap", target_type="admin_user", target_id=str(admin.id), outcome="success"))
         db.commit()
     print("Initial Admin account created. No password was written to disk or logs.")
 
