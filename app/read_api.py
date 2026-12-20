@@ -261,6 +261,11 @@ def dashboard(
         _metric(db, "github_workflow_success_rate_24h", source="github", unit="percent"),
     ]
     latest_events = db.scalars(select(IngestionEvent).order_by(IngestionEvent.received_at.desc()).limit(10)).all()
+    recent_errors = db.scalars(
+        select(IngestionEvent)
+        .where(IngestionEvent.event_type.in_(("APP_ERROR", "APP_CRASH", "PROBE_BATCH_FAILED", "BACKEND_ERROR", "COLLECTOR_FAILED")))
+        .order_by(IngestionEvent.received_at.desc()).limit(10)
+    ).all()
     recent_workflows = db.scalars(select(WorkflowRunHistory).order_by(WorkflowRunHistory.started_at.desc()).limit(5)).all()
     return {
         "generated_at": now.isoformat(),
