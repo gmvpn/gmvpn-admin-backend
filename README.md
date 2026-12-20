@@ -21,7 +21,7 @@ Private control plane for the GMVPN Admin ecosystem.
 ## Implemented foundation
 
 - FastAPI application with liveness and database-backed readiness.
-- SQLAlchemy models for the contract's core and supplementary history tables.
+- SQLAlchemy models for the contract's initial core tables (supplementary history tables are staged for later migrations).
 - Alembic migration framework with an initial baseline migration.
 - PostgreSQL connectivity and migration configuration.
 
