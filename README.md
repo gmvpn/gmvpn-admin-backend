@@ -21,13 +21,15 @@ Private control plane for the GMVPN Admin ecosystem.
 ## Implemented foundation
 
 - FastAPI application with liveness and database-backed readiness.
-- SQLAlchemy models for the contract's initial core tables (supplementary history tables are staged for later migrations).
+- SQLAlchemy models and additive Alembic migrations for core contract, supplementary history, authentication sessions, API credentials, and audit records.
+- Admin login/refresh/logout with Argon2id password hashing, short-lived JWT access tokens, rotating opaque refresh tokens, DB-backed session revocation, and persistent login throttling.
+- Source/instance-bound device ingestion credentials stored as hashes, bounded event batches, schema validation, sensitive-payload rejection, and PostgreSQL idempotent inserts.
 - Alembic migration framework with an initial baseline migration.
 - PostgreSQL connectivity and migration configuration.
 
 ## Not yet production-enabled
 
-Authentication, ingestion, query APIs, collectors, metric calculations, Runner dispatch/lease protocol, deployment, backup/restore, and Android Admin remain separate implementation steps. A GitHub commit or file verification is not a runtime test.
+Query APIs, collectors, metric calculations, Runner dispatch/lease protocol, production deployment, backup/restore, and Android Admin remain separate implementation steps. Authentication and ingestion have code-level implementations but are not production-validated until a real PostgreSQL deployment and end-to-end sender test are completed.
 
 ## Local development
 
