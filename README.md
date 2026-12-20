@@ -31,12 +31,11 @@ Authentication, ingestion, query APIs, collectors, metric calculations, Runner d
 
 ## Local development
 
-1. Copy `.env.example` to `.env` and replace placeholders with locally generated values.
+1. Copy `.env.example` to `.env`, replace every placeholder, and set `APP_ENV=development`.
 2. Keep the real `.env` untracked.
-3. Start local PostgreSQL with `docker compose up -d db`. The development port is bound to loopback only.
-4. Install `requirements.txt`.
-5. Apply migrations with `alembic upgrade head`.
-6. Run `uvicorn app.main:app --reload`.
+3. Run `docker compose up --build`. The API and PostgreSQL start on a private Compose network; only the API is bound to host loopback (127.0.0.1:8000). The API container applies Alembic migrations before starting.
+4. Open `http://127.0.0.1:8000/health/live` and `/health/ready` to check liveness and DB readiness.
+5. For host-native development, use a separate local PostgreSQL instance and a host-resolvable `DATABASE_URL`; do not publish the production database port.
 
 ## Production
 
