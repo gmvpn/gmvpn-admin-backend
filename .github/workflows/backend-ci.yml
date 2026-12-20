@@ -17,7 +17,24 @@ concurrency:
 jobs:
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgresql+psycopg://ci:ci@127.0.0.1:5432/gmvpn_admin
+      PYTHONPATH: .
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: gmvpn_admin
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d gmvpn_admin"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,8 +47,11 @@ jobs:
         run: pip install -r requirements.txt
       - name: Compile Python
         run: python -m compileall -q app migrations tests
-      - name: Validate SQLAlchemy contract metadata
-        env:
-          DATABASE_URL: postgresql+psycopg://ci:ci@127.0.0.1:5432/gmvpn_admin
-          PYTHONPATH: .
+      - name: Validate migration graph
+        run: alembic heads
+      - name: Apply PostgreSQL migrations
+        run: alembic upgrade head
+      - name: Validate database and ORM schema parity
+        run: alembic check
+      - name: Run test suite
         run: python -m pytest -q
