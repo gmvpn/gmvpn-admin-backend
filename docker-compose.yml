@@ -8,14 +8,29 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - admin_postgres_data:/var/lib/postgresql/data
-    # Local development only: bind to loopback, never to a public interface.
-    ports:
-      - "127.0.0.1:5432:5432"
+    # Deliberately no published DB port. Only services on this private
+    # Compose network can reach PostgreSQL.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
+
+  api:
+    build: .
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      APP_HOST: 0.0.0.0
+      APP_PORT: 8000
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env using host db}
+    depends_on:
+      db:
+        condition: service_healthy
+    # Bind only to loopback; terminate public HTTPS at a trusted reverse proxy.
+    ports:
+      - "127.0.0.1:8000:8000"
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
 
 volumes:
   admin_postgres_data:
