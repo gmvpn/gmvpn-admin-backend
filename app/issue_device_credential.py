@@ -15,7 +15,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Issue a scoped GMVPN Admin device ingestion credential.")
     parser.add_argument("--name", required=True, help="Human-readable credential label")
     parser.add_argument("--source", required=True, choices=ALLOWED_SOURCES)
-    parser.add_argument("--instance-id", required=True, max_length if False else None)
+    parser.add_argument("--instance-id", required=True, help="Stable pseudonymous instance identifier")
     parser.add_argument("--expires-days", type=int, default=90)
     args = parser.parse_args()
     if not args.instance_id or len(args.instance_id) > 160:
