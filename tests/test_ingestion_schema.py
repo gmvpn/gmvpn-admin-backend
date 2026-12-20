@@ -59,3 +59,13 @@ def test_sensitive_payload_keys_and_embedded_config_links_are_rejected():
     assert _contains_sensitive_content({"access_token": "do-not-ingest"})
     assert _contains_sensitive_content({"debug": "received link: vless://example"})
     assert not _contains_sensitive_content({"config_hash": "a1b2c3", "download_speed_kbps": 42})
+
+
+def test_sensitive_hardware_and_personal_identifiers_are_rejected():
+    from app.ingestion import _contains_sensitive_content
+
+    assert _contains_sensitive_content({"imei": "123456789012345"})
+    assert _contains_sensitive_content({"device": {"serial number": "SN-001"}})
+    assert _contains_sensitive_content({"android_id": "opaque-hardware-id"})
+    assert _contains_sensitive_content({"contact": {"phone_number": "+10000000000"}})
+    assert not _contains_sensitive_content({"device_model": "Redmi Note 9S", "manufacturer": "Xiaomi"})
