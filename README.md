@@ -40,3 +40,36 @@ Authentication, ingestion, query APIs, collectors, metric calculations, Runner d
 ## Production
 
 Use private PostgreSQL networking, HTTPS, a secret manager, restricted DB ingress, encrypted backups, restore tests, monitoring, audit logging, and least-privilege credentials. Do not reuse the local loopback port binding as a production exposure rule.
+
+
+## Admin authentication and event ingestion
+
+The API exposes the following versioned endpoints:
+
+- `POST /api/v1/auth/login`
+- `POST /api/v1/auth/refresh`
+- `POST /api/v1/auth/logout`
+- `GET /api/v1/auth/me`
+- `POST /api/v1/ingest/events`
+
+Authentication remains unavailable until a random `JWT_SECRET` of at least 32 characters is configured in the deployment secret store and passed to the API container. Do not commit the value to Git.
+
+After the database migration has completed, create the first administrator interactively:
+
+```bash
+docker compose exec api python -m app.bootstrap_admin
+```
+
+The bootstrap command refuses to create another administrator once one exists. It reads the password interactively and stores only an Argon2id password hash.
+
+Issue an ingestion credential for one pseudonymous device instance from an administrative shell/container:
+
+```bash
+docker compose exec api python -m app.issue_device_credential --name probe-primary --source probe --instance-id YOUR_STABLE_PROBE_INSTANCE_ID
+```
+
+The credential is displayed once. Store it in the sender's protected secret storage. Only its SHA-256 hash is stored by Admin Backend. It is bound to the selected source and instance, has the `ingest:events` scope, and expires after 90 days by default.
+
+Event batches are limited to 100 events by default. Each event must use schema version 1, include timezone-aware `occurred_at` and `sent_at` timestamps, and match the credential's source and instance. Duplicate events are acknowledged but not inserted again. Payloads containing obvious credential keys or raw proxy/config URI schemes are rejected.
+
+The first version deliberately does not expose a public endpoint for creating, listing, or revoking credentials. Credential issuance is an operator-side command; revocation can be performed directly by an authorized database operator until the management API is implemented.
