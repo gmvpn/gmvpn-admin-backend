@@ -143,10 +143,29 @@ def collect_github(db: Session, *, client: httpx.Client | None = None) -> dict[s
                 dims = {"repository": repository}
                 _save_github_metric(db, repository, "repository_stars", repo.get("stargazers_count"), captured, dims)
                 _save_github_metric(db, repository, "repository_forks", repo.get("forks_count"), captured, dims)
-                _save_github_metric(db, repository, "repository_open_issues", repo.get("open_issues_count"), captured, dims)
                 _save_github_metric(db, repository, "repository_size_kb", repo.get("size"), captured, dims)
                 _save_github_metric(db, repository, "repository_watchers", repo.get("subscribers_count"), captured, dims)
-                received += 5
+                received += 4
+
+                # GitHub's open_issues_count includes pull requests. Query the
+                # dedicated search count so issues and PRs are not conflated.
+                try:
+                    issue_count = _github_get(
+                        http,
+                        "/search/issues",
+                        {"q": f"repo:{repository} is:issue is:open", "per_page": 1},
+                    )
+                    pr_count = _github_get(
+                        http,
+                        "/search/issues",
+                        {"q": f"repo:{repository} is:pr is:open", "per_page": 1},
+                    )
+                    _save_github_metric(db, repository, "repository_open_issues", issue_count.get("total_count"), captured, dims)
+                    _save_github_metric(db, repository, "repository_open_prs", pr_count.get("total_count"), captured, dims)
+                    received += 2
+                except (httpx.HTTPError, CollectorUnavailable, AttributeError, TypeError):
+                    # Counts remain absent rather than being inferred from a combined field.
+                    pass
 
                 commits = _github_get(http, f"/repos/{repository}/commits", {"per_page": 1})
                 latest_commit = commits[0] if isinstance(commits, list) and commits else {}
@@ -156,6 +175,25 @@ def collect_github(db: Session, *, client: httpx.Client | None = None) -> dict[s
                 if commit_at:
                     _save_github_metric(db, repository, "repository_last_commit_timestamp", commit_at.timestamp(), captured, dims)
                     received += 1
+                if isinstance(latest_commit, dict) and latest_commit.get("sha"):
+                    _save_github_metric(
+                        db, repository, "repository_last_commit",
+                        None, captured, {**dims, "commit_sha": latest_commit["sha"]},
+                    )
+                    received += 1
+
+                try:
+                    release = _github_get(http, f"/repos/{repository}/releases/latest")
+                    published_at = _parse_datetime(release.get("published_at"))
+                    _save_github_metric(
+                        db, repository, "repository_latest_release",
+                        None, captured,
+                        {**dims, "tag_name": release.get("tag_name"), "published_at": published_at.isoformat() if published_at else None},
+                    )
+                    received += 1
+                except (httpx.HTTPError, CollectorUnavailable, AttributeError, TypeError):
+                    # A repository with no releases is valid; leave this field absent.
+                    pass
 
                 runs = _github_get(
                     http,
@@ -168,7 +206,7 @@ def collect_github(db: Session, *, client: httpx.Client | None = None) -> dict[s
                     if not run_id:
                         continue
                     started_at = _parse_datetime(item.get("run_started_at") or item.get("created_at"))
-                    completed_at = _parse_datetime(item.get("updated_at")) if item.get("status") == "completed" else None
+                    completed_at = _parse_datetime(item.get("completed_at")) if item.get("status") == "completed" else None
                     duration = (
                         max(int((completed_at - started_at).total_seconds()), 0)
                         if started_at and completed_at else None
@@ -269,6 +307,20 @@ def collect_subscription(db: Session, *, client: httpx.Client | None = None) -> 
         if len(response.content) > settings.subscription_max_bytes:
             raise CollectorUnavailable("Subscription source exceeds configured size limit")
         total, protocol_counts, content_hash = _subscription_counts(response.content)
+        commit_sha = None
+        try:
+            commits = http.get(
+                f"{GITHUB_API}/repos/gmvpn/gmvpn-subscription/commits",
+                params={"path": "subscription.txt", "sha": "gh-pages", "per_page": 1},
+                headers=_api_headers(),
+            )
+            commits.raise_for_status()
+            commit_items = commits.json()
+            if isinstance(commit_items, list) and commit_items:
+                commit_sha = commit_items[0].get("sha")
+        except (httpx.HTTPError, ValueError, AttributeError, TypeError):
+            # The content snapshot remains useful; missing Git metadata is explicit.
+            commit_sha = None
         previous = db.scalar(
             select(SubscriptionSnapshot)
             .where(SubscriptionSnapshot.content_hash == content_hash)
@@ -279,7 +331,7 @@ def collect_subscription(db: Session, *, client: httpx.Client | None = None) -> 
             db.add(
                 SubscriptionSnapshot(
                     captured_at=utcnow(),
-                    commit_sha=None,
+                    commit_sha=commit_sha,
                     total_configs=total,
                     protocol_counts=protocol_counts,
                     content_hash=content_hash,
