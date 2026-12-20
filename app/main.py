@@ -4,13 +4,18 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import settings
 from app.database import engine
+from app.auth import router as auth_router
+from app.ingestion import router as ingestion_router
 
 app = FastAPI(
     title="GMVPN Admin API",
-    version="0.2.0",
+    version="0.3.0",
     docs_url="/docs" if settings.app_env == "development" else None,
     redoc_url=None,
 )
+
+app.include_router(auth_router)
+app.include_router(ingestion_router)
 
 
 @app.get("/health/live", tags=["health"])
