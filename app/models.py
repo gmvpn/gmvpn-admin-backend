@@ -309,6 +309,7 @@ class AdminSession(Base):
 
 class ApiCredential(Base):
     __tablename__ = "api_credentials"
+    __table_args__ = (Index("ix_api_credentials_source_instance", "source", "source_instance_id"),)
     id: Mapped[uuid.UUID] = uuid_pk()
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     credential_type: Mapped[str] = mapped_column(String(30), nullable=False)
