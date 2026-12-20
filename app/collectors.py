@@ -13,7 +13,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -97,6 +97,18 @@ def _github_get(client: httpx.Client, path: str, params: dict[str, Any] | None =
         raise CollectorUnavailable("GitHub API returned invalid JSON") from exc
 
 
+def _acquire_collector_lock(db: Session, collector_name: str) -> None:
+    # Transaction-scoped PostgreSQL advisory lock prevents overlapping runs
+    # without creating a separate lock table or exposing a lock endpoint.
+    acquired = db.scalar(
+        text("SELECT pg_try_advisory_xact_lock(hashtextextended(:lock_name, 0))"),
+        {"lock_name": f"gmvpn-admin-collector:{collector_name}"},
+    )
+    if not acquired:
+        db.rollback()
+        raise CollectorUnavailable(f"{collector_name} collector is already running")
+
+
 def _save_github_metric(
     db: Session,
     repository: str,
@@ -117,6 +129,7 @@ def _save_github_metric(
 
 
 def collect_github(db: Session, *, client: httpx.Client | None = None) -> dict[str, Any]:
+    _acquire_collector_lock(db, "github")
     started = utcnow()
     run = CollectorRun(
         collector_name="github",
@@ -283,6 +296,7 @@ def _subscription_counts(content: bytes) -> tuple[int, dict[str, int], str]:
 
 
 def collect_subscription(db: Session, *, client: httpx.Client | None = None) -> dict[str, Any]:
+    _acquire_collector_lock(db, "subscription")
     started = utcnow()
     run = CollectorRun(
         collector_name="subscription",
@@ -384,6 +398,7 @@ def collect_backend_status(db: Session) -> dict[str, Any]:
     This adapter intentionally does not open its SQLite database, inspect Git
     contents, or modify any operational repository.
     """
+    _acquire_collector_lock(db, "backend")
     now = utcnow()
     run = CollectorRun(
         collector_name="backend",
