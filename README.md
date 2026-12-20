@@ -85,3 +85,26 @@ docker compose exec api python -m app.retention
 The dry run reports eligible row counts only. The command intentionally preserves `daily_usage_metrics`; do not schedule it until database backups and restore procedures are configured.
 
 The first version deliberately does not expose a public endpoint for creating, listing, or revoking credentials. Credential issuance is an operator-side command; revocation can be performed directly by an authorized database operator until the management API is implemented.
+
+
+## Read-only Query API
+
+All query endpoints require an Admin access token:
+
+`Authorization: Bearer <access_token>`
+
+The router is registered under `/api/v1`. Implemented endpoint groups:
+
+- `GET /dashboard`, `GET /projects`
+- Backend: `/backend/overview`, `/configs`, `/tests`, `/probe-queue`, `/scheduler`, `/runs`, `/errors`
+- GoatVPN: `/goatvpn/overview`, `/installations`, `/active-users`, `/sessions`, `/connections`, `/speed-tests`, `/errors`, `/versions`
+- Probe: `/probe/overview`, `/devices`, `/heartbeats`, `/batches`, `/results`, `/errors`
+- GitHub: `/github/repositories`, `/workflows`, `/releases`, `/commits`
+- Subscription: `/subscription/overview`, `/history`, `/protocols`
+- Cross-source history: `GET /history?metric=<key>&from=<ISO-8601>&to=<ISO-8601>&interval=raw|hour|day&source=<source>&project=<project>&status=<status>`
+
+List endpoints accept bounded `limit` and `offset` parameters. The maximum page size is 200 (history accepts up to 2,000 points). All endpoints are GET-only and require a valid, non-revoked Admin session. No endpoint in this router dispatches jobs, modifies source systems, or writes operational data.
+
+Metric responses carry `value`, `unit`, `status`, `updated_at`, and `source`. A missing value is `null`, never a synthetic zero. Empty/not-yet-connected collectors report `not_implemented` or `requires_source_change`; release and commit collectors are explicitly marked `not_implemented` until their adapters are built. Source health is computed from the most recent persisted timestamp and its configured freshness window; it is not a live connectivity probe.
+
+The dashboard is a read model over records already present in the Admin database. It does not itself call GitHub, the operational Backend, Subscription, GoatVPN, or Probe. Collector integration and metric processing remain separate steps.
