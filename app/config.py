@@ -13,6 +13,16 @@ class Settings(BaseSettings):
     login_rate_limit_window_seconds: int = 900
     max_ingest_batch_size: int = 100
 
+    # Read-only collector configuration. Credentials are injected only by the
+    # deployment secret store; no token is required for public GitHub metadata.
+    github_api_token: str = ""
+    github_repositories: str = ""
+    collector_timeout_seconds: float = 15.0
+    subscription_raw_url: str = (
+        "https://raw.githubusercontent.com/gmvpn/gmvpn-subscription/gh-pages/subscription.txt"
+    )
+    subscription_max_bytes: int = 5_000_000
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
