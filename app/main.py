@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -23,7 +23,10 @@ def readiness() -> dict[str, str]:
     try:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
+        return {"status": "ready", "database": "connected"}
     except SQLAlchemyError:
-        # Never expose credentials, hostnames, or driver details in health responses.
-        raise HTTPException(status_code=503, detail={"status": "not_ready", "database": "unavailable"})
-    return {"status": "ready", "database": "connected"}
+        # Never return the database URL, driver error, host, or credentials.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"status": "not_ready", "database": "unavailable"},
+        )
