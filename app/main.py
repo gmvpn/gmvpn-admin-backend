@@ -6,6 +6,7 @@ from app.config import settings
 from app.database import engine
 from app.auth import router as auth_router
 from app.ingestion import router as ingestion_router
+from app.read_api import router as read_api_router
 
 app = FastAPI(
     title="GMVPN Admin API",
@@ -16,6 +17,7 @@ app = FastAPI(
 
 app.include_router(auth_router)
 app.include_router(ingestion_router)
+app.include_router(read_api_router)
 
 
 @app.get("/health/live", tags=["health"])
