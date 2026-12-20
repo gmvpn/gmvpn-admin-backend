@@ -85,7 +85,7 @@ def get_current_admin(
             algorithms=["HS256"],
             issuer=JWT_ISSUER,
             audience=JWT_AUDIENCE,
-            options={"require": ["exp", "iat", "sub", "sid", "typ"]},
+            options={"require": ["exp", "iat", "sub", "sid", "typ", "iss", "aud"]},
         )
         if claims.get("typ") != "access":
             raise unauthorized
