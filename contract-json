@@ -1315,3 +1315,56 @@ Retry و صف پایدار
 تمام تغییرات باید روی شاخه مشخص، با Commit مستقل، Build/Test و گزارش نتیجه انجام شوند.
 
 این سند مرجع اصلی قرارداد ارتباطی GMVPN Admin است. هر تغییر آینده باید با آن سازگار باشد یا نسخه جدیدی از قرارداد را معرفی کند.
+
+
+16. الحاقیه معماری استقرار و مرزبندی امنیتی — نسخه 1.1
+
+تاریخ: 20 دسامبر 2026
+این الحاقیه مکمل قرارداد نسخه 1.0 است و در صورت تعارض درباره مرزبندی زیرساختی، مفاد این بخش حاکم است. سایر بخش‌های قرارداد 1.0 بدون تغییر معتبر می‌مانند.
+
+16.1 مخازن و اجزای مستقل
+
+gmvpn/gmvpn-admin-backend:
+- مخزن خصوصی؛ شامل FastAPI، منطق احراز هویت، API، مدل‌ها، migrationها، Collectorهای مورد اعتماد و اتصال به PostgreSQL.
+- تنها سرویس مجاز برای اتصال مستقیم به PostgreSQL است.
+- دسترسی GitHub آن باید فقط به مخازن موردنیاز و با مجوز حداقلی محدود شود.
+
+gmvpn/gmvpn-admin-runner:
+- مخزن عمومی مستقل؛ شامل تعریف jobها و کد Runner غیرمحرمانه.
+- فقط از GitHub-hosted ephemeral runners استفاده می‌کند؛ self-hosted runner در این مخزن ممنوع است.
+- ارتباط با Admin Backend فقط از طریق HTTPS و Runner API احراز هویت‌شده انجام می‌شود.
+- هرگز DATABASE_URL، رمز دیتابیس، فایل دیتابیس، backup، داده تولیدی یا credential دیتابیس دریافت یا ذخیره نمی‌کند.
+- فقط task typeهای allow-list شده را اجرا می‌کند. اجرای shell command، SQL، کد یا URL دلخواه دریافتی از Backend ممنوع است.
+- Workflowهای دارای secret نباید با pull_request یا کد forkهای غیرقابل اعتماد اجرا شوند. Triggerهای اولیه فقط workflow_dispatch یا dispatch کنترل‌شده از مسیر معتبر هستند.
+- GITHUB_TOKEN هر Job باید permissions حداقلی و صریح داشته باشد؛ credentialها فقط از GitHub Actions Secrets یا Environment محافظت‌شده تزریق می‌شوند.
+- Runner فقط API اختصاصی Backend را فراخوانی می‌کند؛ هرگز به PostgreSQL یا شبکه خصوصی دیتابیس route مستقیم ندارد.
+
+16.2 مرزبندی شبکه دیتابیس
+
+- PostgreSQL مستقل از دیتابیس عملیاتی GMVPN است و فقط برای Admin استفاده می‌شود.
+- PostgreSQL در شبکه خصوصی سرویس/شبکه داخلی قرار می‌گیرد؛ هیچ پورت PostgreSQL روی اینترنت عمومی publish نمی‌شود.
+- فقط Admin Backend اجازه اتصال به PostgreSQL را دارد.
+- Admin Android، GitHub-hosted Runner و پروژه‌های عملیاتی GMVPN دسترسی مستقیم به دیتابیس Admin ندارند.
+- ارتباط Android و Runner با Backend از طریق HTTPS انجام می‌شود.
+- آدرس، رمز و سایر اطلاعات اتصال دیتابیس فقط در Secret Store محیط استقرار نگهداری می‌شوند؛ هیچ مقدار واقعی در Git ثبت نمی‌شود.
+
+16.3 جریان داده و کنترل
+
+Android Admin -> HTTPS -> Admin API -> PostgreSQL خصوصی
+GitHub-hosted Admin Runner -> HTTPS + Runner credential محدود -> Admin Runner API -> task allow-list
+Admin Backend -> GitHub/APIهای منابع با credentialهای read-only و محدود
+پروژه‌های GMVPN -> در مراحل بعد، ارسال Telemetry/داده از طریق APIهای مجاز؛ بدون اتصال مستقیم به دیتابیس Admin
+
+16.4 Credential و مجوزها
+
+- Admin user token، Device token، Collector credential و Runner credential مستقل‌اند.
+- Runner credential جداگانه، قابل ابطال، محدود به endpointهای Runner و نگهداری‌شده به‌صورت hash در Backend است.
+- GitHub credential فقط read-only و محدود به مخازن موردنیاز است؛ دسترسی به مخزن خصوصی gmvpn-backend-data باید صرفاً در حد metadata/داده ساختاری موردنیاز باشد و محتوای حساس SQLite نباید نمایش داده یا منتقل شود.
+- هیچ credential واقعی در کد، قرارداد، لاگ، issue یا commit قرار نمی‌گیرد.
+
+16.5 ترتیب اجرا و محدوده تغییر
+
+- فاز فعلی: ساخت اسکیمای مستقل Admin PostgreSQL، migrationها، سلامت اتصال DB و پایه API در مخزن خصوصی Backend؛ آماده‌سازی Runner عمومی بدون فعال‌سازی عملیات واقعی.
+- در این فاز هیچ تغییری در مخازن GoatVPN، Probe، Backend عملیاتی، Backend Runner، Subscription، Telegram Scraper یا Engine انجام نمی‌شود.
+- اتصال منابع عملیاتی بعداً به‌صورت read-only و مرحله‌ای، با Collector مستقل و آزمون‌شده انجام خواهد شد.
+- هر توسعه باید با این قرارداد سازگار باشد؛ تغییر قرارداد با نسخه جدید و توضیح سازگاری انجام می‌شود.
