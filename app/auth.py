@@ -3,7 +3,6 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from argon2.exceptions import VerificationError
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import case, delete, select
@@ -16,11 +15,10 @@ from app.models import AdminSession, AdminUser, LoginAttempt
 from app.security import (
     create_access_token,
     get_current_admin,
-    hash_password,
     hash_token,
-    password_hasher,
     verify_password,
     verify_unknown_user_password,
+    require_jwt_secret,
 )
 
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
@@ -80,6 +78,7 @@ def _token_response(admin: AdminUser, session_id, refresh_token: str) -> dict:
 
 @router.post("/login")
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> dict:
+    require_jwt_secret()
     peer = request.client.host if request.client else "unknown"
     key_hash = _login_key_hash(peer, payload.username)
     attempts = _record_login_attempt(db, key_hash)
@@ -120,11 +119,12 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 
 @router.post("/refresh")
 def refresh(payload: RefreshRequest, db: Session = Depends(get_db)) -> dict:
+    require_jwt_secret()
     now = datetime.now(timezone.utc)
     session = db.scalar(
         select(AdminSession).where(
             AdminSession.refresh_token_hash == hash_token(payload.refresh_token)
-        )
+        ).with_for_update()
     )
     if (
         session is None
